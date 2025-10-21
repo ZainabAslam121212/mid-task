@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlightAware Clone</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>FlightAware Clone</h1>
+            <p>Real-time Flight Tracking System</p>
+        </header>
+
+
+        <div class="mongo-testing" style="background: #e8f4fd; padding: 15px; margin: 10px 0; border-radius: 5px; border-left: 4px solid #2196F3;">
+            <h3>Add New Flight to MongoDB</h3>
+            <p><small>Use this form to add flights directly to the database</small></p>
+            <form id="addFlightForm">
+                <div class="input-group">
+                    <label for="newFlightNumber">Flight Number:</label>
+                    <input type="text" id="newFlightNumber" placeholder="e.g., BA117" required>
+                </div>
+                <div class="input-group">
+                    <label for="newIcaoHex">ICAO Hex:</label>
+                    <input type="text" id="newIcaoHex" placeholder="e.g., p7q8r9" required>
+                </div>
+                <button type="submit">Add Flight to MongoDB</button>
+            </form>
+        </div>
+
+        <div class="controls">
+            <div class="input-group">
+                <label for="flightNumber">Flight Number:</label>
+                <input type="text" id="flightNumber" placeholder="e.g., UA123">
+            </div>
+            <div class="input-group">
+                <label for="icaoHex">ICAO Hex:</label>
+                <input type="text" id="icaoHex" placeholder="e.g., a1b2c3">
+            </div>
+            <button onclick="trackFlight()">Track Flight</button>
+            <button onclick="showActiveFlights()">Show Active Flights</button>
+        </div>
+
+        <div class="results">
+            <div id="flightInfo" class="flight-info"></div>
+            <div id="map" class="map-container"></div>
+            <div id="trackingHistory" class="history-container"></div>
+        </div>
+
+        <div class="api-testing">
+            <h3>API Testing</h3>
+            <div class="test-controls">
+                <button onclick="showDataIngestionForm()">Test Data Ingestion</button>
+                <button onclick="showSystemStats()">System Statistics</button>
+            </div>
+            <div id="apiResults"></div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+
+    <!-- Inline JavaScript for Enhanced Form Handling -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('Flight tracking system initialized');
+
+            // Handle the new flight form submission
+            const addFlightForm = document.getElementById('addFlightForm');
+            if (addFlightForm) {
+                addFlightForm.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    console.log('Adding new flight to MongoDB...');
+
+                    const flightNumber = document.getElementById('newFlightNumber').value;
+                    const icaoHex = document.getElementById('newIcaoHex').value;
+
+                    if (!flightNumber || !icaoHex) {
+                        alert('Please enter both Flight Number and ICAO Hex');
+                        return;
+                    }
+
+                    // Create flight data with realistic coordinates
+                    const flightData = {
+                        icao_hex: icaoHex,
+                        flight_number: flightNumber,
+                        latitude: 40.7128 + (Math.random() - 0.5) * 2,
+                        longitude: -74.006 + (Math.random() - 0.5) * 2,
+                        altitude: 30000 + Math.floor(Math.random() * 10000),
+                        speed: 400 + Math.floor(Math.random() * 200),
+                        heading: Math.floor(Math.random() * 360),
+                        vertical_rate: 0,
+                        squawk_code: Math.floor(1000 + Math.random() * 9000).toString(),
+                        timestamp: new Date().toISOString()
+                    };
+
+                    console.log('Sending to MongoDB:', flightData);
+
+                    // Send to backend API
+                    fetch('/api/flight/data', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(flightData)
+                    })
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error(`HTTP error! status: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        console.log('Flight added to MongoDB:', data);
+                        alert(` Flight ${flightNumber} added to MongoDB!\n\nCheck MongoDB Compass to see the new flight document.`);
+
+                        // Clear form
+                        document.getElementById('newFlightNumber').value = '';
+                        document.getElementById('newIcaoHex').value = '';
+
+                        // Refresh active flights display
+                        showActiveFlights();
+                    })
+                    .catch(error => {
+                        console.error('Error adding flight:', error);
+                        alert(`Failed to add flight: ${error.message}\n\nMake sure your Flask backend is running on localhost:5000`);
+                    });
+                });
+            }
+
+            // Add debug panel
+            addDebugPanel();
+        });
+
+        // Add debug panel for testing
+        function addDebugPanel() {
+            const debugHTML = `
+                <div style="position: fixed; top: 10px; right: 10px; background: white; padding: 15px; border: 2px solid #4CAF50; border-radius: 8px; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 200px;">
+                    <strong style="color: #4CAF50;"> Debug Tools</strong><br><br>
+                    <button onclick="quickTestFlight()" style="background: #4CAF50; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; margin: 2px; width: 100%;">Quick Test Flight</button>
+                    <button onclick="checkMongoDB()" style="background: #2196F3; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; margin: 2px; width: 100%;">Check MongoDB</button>
+                    <button onclick="testAllFlights()" style="background: #FF9800; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; margin: 2px; width: 100%;">Test Multiple Flights</button>
+                </div>
+            `;
+
+            document.body.insertAdjacentHTML('beforeend', debugHTML);
+        }
+
+        // Quick test function
+        async function quickTestFlight() {
+            const testFlight = {
+                icao_hex: 'test' + Math.random().toString(36).substr(2, 4),
+                flight_number: 'QTEST' + Math.floor(10 + Math.random() * 90),
+                latitude: 40.7128 + (Math.random() - 0.5) * 5,
+                longitude: -74.006 + (Math.random() - 0.5) * 5,
+                altitude: 35000,
+                speed: 450,
+                heading: Math.floor(Math.random() * 360),
+                vertical_rate: 0,
+                squawk_code: '1234',
+                timestamp: new Date().toISOString()
+            };
+
+            try {
+                const response = await fetch('/api/flight/data', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(testFlight)
+                });
+
+                const result = await response.json();
+                alert(`Test flight ${testFlight.flight_number} added!\n\nCheck MongoDB Compass → flight_tracker → active_flights`);
+                console.log('Test flight result:', result);
+            } catch (error) {
+                alert(`Error: ${error.message}\n\nIs your Flask backend running?`);
+            }
+        }
+
+        // Check MongoDB status
+        async function checkMongoDB() {
+            try {
+                const response = await fetch('/api/flights/active');
+                const data = await response.json();
+                alert(`MongoDB Status:\nActive Flights: ${data.count}\n\nCheck console for full details`);
+                console.log('MongoDB Active Flights:', data);
+
+                // Also show in API results
+                const apiResults = document.getElementById('apiResults');
+                apiResults.innerHTML = `<h4>Active Flights (${data.count})</h4><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (error) {
+                alert(`Cannot connect to MongoDB: ${error.message}`);
+            }
+        }
+
+        // Test multiple flights
+        async function testAllFlights() {
+            const airlines = [
+                { code: 'AAL', name: 'American Airlines', icao: 'd4e5f6' },
+                { code: 'DAL', name: 'Delta', icao: 'g7h8i9' },
+                { code: 'UAL', name: 'United', icao: 'a1b2c3' },
+                { code: 'SWA', name: 'Southwest', icao: 'j1k2l3' }
+            ];
+
+            let successCount = 0;
+
+            for (let airline of airlines) {
+                const flightData = {
+                    icao_hex: airline.icao,
+                    flight_number: `${airline.code}${Math.floor(100 + Math.random() * 900)}`,
+                    latitude: 40.7128 + (Math.random() - 0.5) * 10,
+                    longitude: -74.006 + (Math.random() - 0.5) * 10,
+                    altitude: 30000 + Math.floor(Math.random() * 15000),
+                    speed: 400 + Math.floor(Math.random() * 300),
+                    heading: Math.floor(Math.random() * 360),
+                    vertical_rate: 0,
+                    squawk_code: Math.floor(1000 + Math.random() * 9000).toString(),
+                    timestamp: new Date().toISOString()
+                };
+
+                try {
+                    await fetch('/api/flight/data', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(flightData)
+                    });
+                    successCount++;
+                    console.log(`Added ${flightData.flight_number}`);
+                } catch (error) {
+                    console.error(`Failed to add ${flightData.flight_number}:`, error);
+                }
+
+                // Small delay between requests
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+
+            alert(`Added ${successCount} test flights to MongoDB!\n\nCheck MongoDB Compass to see all flights.`);
+        }
+    </script>
+</body>
+</html>
